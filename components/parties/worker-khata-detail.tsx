@@ -87,11 +87,9 @@ export function WorkerKhataDetail({ party, transactions, summary }: WorkerKhataD
         setSelectedDate((prev) => (prev === dateStr ? null : dateStr))
     }
 
-    const handleSetDayStatus = async (dateStr: string, status: WorkerDayStatus | "PRESENT") => {
+    const handleSetDayStatus = async (dateStr: string, status: WorkerDayStatus) => {
         const previous = dayStatus
-        const next: Record<string, WorkerDayStatus> = { ...dayStatus }
-        if (status === "PRESENT") delete next[dateStr]
-        else next[dateStr] = status
+        const next: Record<string, WorkerDayStatus> = { ...dayStatus, [dateStr]: status }
         setDayStatus(next)
         setSavingDate(dateStr)
         try {

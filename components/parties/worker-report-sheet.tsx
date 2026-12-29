@@ -5,11 +5,27 @@ import { addMonths, endOfMonth, format, isSameMonth, subMonths } from "date-fns"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { pdf } from "@react-pdf/renderer"
 import { toast } from "sonner"
-import { ChevronLeft, ChevronRight, Download, Loader2, Receipt } from "lucide-react"
+import { BookOpen, ChevronLeft, ChevronRight, Download, Loader2, Receipt } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+} from "@/components/ui/dialog"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
 import { downloadOrSharePdf, buildShareFilename, describeSharePdfResult } from "@/lib/pdf-download"
 import { SupplierStatementDocument } from "./supplier-statement-pdf"
-import { getWorkerLedger, type MonthKey, type WorkerLedgerSummary } from "@/lib/actions/workers"
+import { getWorkerDateRangeLedger, getWorkerLedger, type MonthKey, type WorkerLedgerSummary } from "@/lib/actions/workers"
 import type { SupplierTransactionWithBalance } from "@/lib/actions/supplier-transactions"
 import { cn } from "@/lib/utils"
 
@@ -65,6 +81,85 @@ function ReportBody({
     const [transactions, setTransactions] = useState<SupplierTransactionWithBalance[]>([])
     const [loading, setLoading] = useState(false)
     const [downloading, setDownloading] = useState(false)
+    const [ledgerOpen, setLedgerOpen] = useState(false)
+    const [ledgerFromStr, setLedgerFromStr] = useState("")
+    const [ledgerToStr, setLedgerToStr] = useState("")
+    const [selectedFY, setSelectedFY] = useState<string>("none")
+    const [ledgerDownloading, setLedgerDownloading] = useState(false)
+
+    // Indian Financial Year options (April 1 – March 31)
+    const nowYear = new Date().getFullYear()
+    const currentFyStart = new Date().getMonth() >= 3 ? nowYear : nowYear - 1
+    const fyOptions = [0, 1, 2, 3].map((offset) => {
+        const startYear = currentFyStart - offset
+        const endYearShort = String(startYear + 1).slice(-2)
+        return {
+            value: String(startYear),
+            label: `FY ${startYear}-${endYearShort} (1 Apr ${startYear} – 31 Mar ${startYear + 1})`,
+            from: `${startYear}-04-01`,
+            to: `${startYear + 1}-03-31`,
+        }
+    })
+
+    const handleFyChange = (value: string) => {
+        setSelectedFY(value)
+        if (value === "none") {
+            setLedgerFromStr("")
+            setLedgerToStr("")
+            return
+        }
+        const match = fyOptions.find((f) => f.value === value)
+        if (match) {
+            setLedgerFromStr(match.from)
+            setLedgerToStr(match.to)
+        }
+    }
+
+    const handleLedgerDownload = async () => {
+        setLedgerDownloading(true)
+        try {
+            const fromParam = ledgerFromStr || undefined
+            const toParam = ledgerToStr || undefined
+            const result = await getWorkerDateRangeLedger(party.id, fromParam, toParam)
+            const doc = (
+                <SupplierStatementDocument
+                    businessName="Riddhi Siddhi Jewellery"
+                    partyName={party.name}
+                    transactions={result.transactions}
+                    openingBalance={result.openingBalance}
+                    netBalance={result.netBalance}
+                    fromDate={result.fromDate}
+                    toDate={result.toDate}
+                    generatedAt={new Date()}
+                />
+            )
+            const blob = await pdf(doc).toBlob()
+            const filename = buildShareFilename(party.name, "worker_ledger")
+            const shareRes = await downloadOrSharePdf(blob, filename)
+            const diag = describeSharePdfResult(shareRes)
+            if (diag) {
+                if (diag.type === "error") toast.error(diag.message)
+                else toast.info(diag.message)
+            }
+            setLedgerOpen(false)
+        } catch (err) {
+            console.error("Worker ledger PDF error:", err)
+            toast.error("Failed to generate ledger PDF")
+        } finally {
+            setLedgerDownloading(false)
+        }
+    }
+
+    const ledgerPeriodLabel =
+        selectedFY !== "none"
+            ? fyOptions.find((f) => f.value === selectedFY)?.label ?? "Selected financial year"
+            : ledgerFromStr && ledgerToStr
+            ? `${ledgerFromStr} to ${ledgerToStr}`
+            : ledgerFromStr
+            ? `From ${ledgerFromStr} to today`
+            : ledgerToStr
+            ? `Up to ${ledgerToStr}`
+            : "All time (from first entry to today)"
 
     useEffect(() => {
         if (!open) return
@@ -293,15 +388,102 @@ function ReportBody({
                 className="border-t border-border p-4 shrink-0"
                 style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom, 0px))" }}
             >
-                <Button
-                    onClick={handleDownload}
-                    disabled={downloading || loading || !summary}
-                    className="mx-auto flex w-full max-w-2xl h-12 bg-primary hover:bg-primary/90 text-primary-foreground text-base font-semibold gap-2"
-                >
-                    {downloading ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
-                    {downloading ? "Generating..." : "Download"}
-                </Button>
+                <div className="mx-auto flex w-full max-w-2xl items-center gap-3">
+                    <Button
+                        onClick={handleDownload}
+                        disabled={downloading || loading || !summary}
+                        className="flex-1 h-11 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold gap-2"
+                    >
+                        {downloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                        {downloading ? "Generating..." : "Download"}
+                    </Button>
+                    <Button
+                        type="button"
+                        onClick={() => setLedgerOpen(true)}
+                        className="flex-1 h-11 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold gap-2"
+                    >
+                        <BookOpen size={16} />
+                        Ledger
+                    </Button>
+                </div>
             </div>
+
+            <Dialog open={ledgerOpen} onOpenChange={setLedgerOpen}>
+                <DialogContent className="sm:max-w-md bg-card border-border">
+                    <DialogHeader>
+                        <DialogTitle className="text-foreground">Download Ledger — {party.name}</DialogTitle>
+                        <DialogDescription className="text-muted-foreground text-xs">
+                            Select a date range or financial year. Leave blank to download the full ledger from day 1.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 pt-2">
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="worker-ledger-from" className="text-xs text-muted-foreground">
+                                    From Date
+                                </Label>
+                                <Input
+                                    id="worker-ledger-from"
+                                    type="date"
+                                    value={ledgerFromStr}
+                                    onChange={(e) => {
+                                        setSelectedFY("none")
+                                        setLedgerFromStr(e.target.value)
+                                    }}
+                                    className="bg-muted/50 border-border text-foreground text-sm"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="worker-ledger-to" className="text-xs text-muted-foreground">
+                                    To Date
+                                </Label>
+                                <Input
+                                    id="worker-ledger-to"
+                                    type="date"
+                                    value={ledgerToStr}
+                                    onChange={(e) => {
+                                        setSelectedFY("none")
+                                        setLedgerToStr(e.target.value)
+                                    }}
+                                    className="bg-muted/50 border-border text-foreground text-sm"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label className="text-xs text-muted-foreground">Financial Year (Apr – Mar)</Label>
+                            <Select value={selectedFY} onValueChange={handleFyChange}>
+                                <SelectTrigger className="w-full bg-muted/50 border-border text-foreground text-sm">
+                                    <SelectValue placeholder="Select Financial Year" />
+                                </SelectTrigger>
+                                <SelectContent className="bg-card border-border">
+                                    <SelectItem value="none">None (custom dates / all time)</SelectItem>
+                                    {fyOptions.map((fy) => (
+                                        <SelectItem key={fy.value} value={fy.value}>
+                                            {fy.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        <p className="text-xs text-muted-foreground rounded-lg bg-muted/40 border border-border px-3 py-2">
+                            Period: <span className="font-medium text-foreground">{ledgerPeriodLabel}</span>
+                        </p>
+
+                        <Button
+                            type="button"
+                            onClick={handleLedgerDownload}
+                            disabled={ledgerDownloading}
+                            className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold gap-2"
+                        >
+                            {ledgerDownloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                            {ledgerDownloading ? "Generating Ledger..." : "Download"}
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </>
     )
 }

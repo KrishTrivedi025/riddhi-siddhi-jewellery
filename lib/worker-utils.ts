@@ -19,3 +19,33 @@ export function dailyRateForMonth(monthlySalary: number, monthStart: Date): numb
 export function halfDayAmount(dailyDeduction: number): number {
     return Math.round(dailyDeduction / 2)
 }
+
+export type WorkerDayStatus = "ABSENT" | "HALF_DAY" | "PRESENT"
+export type EffectiveDayStatus = WorkerDayStatus | "UNMARKED"
+
+// Dates strictly before this cutoff keep the legacy behavior (unmarked = PRESENT) so
+// historical balances already recorded before explicit Mark Present shipped never drift.
+// From this date onward (2026-12-30 IST), a day must be explicitly marked PRESENT or
+// HALF_DAY; once midnight passes (day < todayIST), unmarked days auto-mark as ABSENT.
+export const AUTO_ABSENT_CUTOFF_MS = Date.UTC(2026, 11, 30)
+
+export function effectiveDayStatus(
+    dayUtcMidnight: Date,
+    explicitStatus: WorkerDayStatus | undefined,
+    todayIstUtcMidnight: Date
+): EffectiveDayStatus {
+    if (explicitStatus === "ABSENT" || explicitStatus === "HALF_DAY" || explicitStatus === "PRESENT") {
+        return explicitStatus
+    }
+    const dayMs = dayUtcMidnight.getTime()
+    if (dayMs >= AUTO_ABSENT_CUTOFF_MS) {
+        return dayMs < todayIstUtcMidnight.getTime() ? "ABSENT" : "UNMARKED"
+    }
+    return "PRESENT"
+}
+
+export function dayPayForStatus(status: EffectiveDayStatus, dailyDeduction: number): number {
+    if (status === "PRESENT") return dailyDeduction
+    if (status === "HALF_DAY") return halfDayAmount(dailyDeduction)
+    return 0
+}

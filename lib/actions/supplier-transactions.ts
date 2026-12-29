@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache"
 import { requireUserId } from "./auth-helper"
 import type { QuickSupplierFormValues, SupplierTransactionFormValues } from "../schemas/supplier-transaction-schema"
 import { currentMonthStart, monthEndUTC, todayIST } from "../date-utils"
-import { dailyRateForMonth } from "../worker-utils"
+import { dailyRateForMonth, effectiveDayStatus, dayPayForStatus, type WorkerDayStatus } from "../worker-utils"
+import { eachDayOfInterval, format } from "date-fns"
 import { getWorkerCarriedBalance } from "./workers"
 
 export type SupplierTransactionType = "GAVE" | "GOT"
@@ -74,7 +75,6 @@ export async function getSupplierKhataSummary(): Promise<SupplierKhataSummary> {
         if (workerIds.length > 0) {
             const monthStart = currentMonthStart()
             const monthEnd = monthEndUTC(monthStart)
-            const elapsedDays = todayIST().getUTCDate() // day-of-month, e.g. 25 on Sep 25
 
             const rates = await prisma.workerRate.findMany({
                 where: { partyId: { in: workerIds }, effectiveFrom: { lte: monthStart } },
@@ -85,26 +85,28 @@ export async function getSupplierKhataSummary(): Promise<SupplierKhataSummary> {
                 if (!salaryMap.has(r.partyId)) salaryMap.set(r.partyId, r.monthlySalary)
             }
 
-            const monthSums = await prisma.supplierTransaction.groupBy({
-                by: ["partyId", "type"],
+            const today = todayIST()
+            const monthRows = await prisma.supplierTransaction.findMany({
                 where: {
                     userId,
                     deletedAt: null,
                     partyId: { in: workerIds },
                     date: { gte: monthStart, lte: monthEnd },
                 },
-                _sum: { amount: true },
-                _count: { _all: true },
+                select: { partyId: true, type: true, amount: true, date: true },
             })
-            const monthMap = new Map<string, { gave: number; got: number; absentDays: number; halfDays: number }>()
-            for (const s of monthSums) {
-                const entry = monthMap.get(s.partyId) || { gave: 0, got: 0, absentDays: 0, halfDays: 0 }
-                if (s.type === "GAVE") entry.gave = s._sum.amount || 0
-                else if (s.type === "GOT") entry.got = s._sum.amount || 0
-                else if (s.type === "ABSENT") entry.absentDays = s._count._all
-                else if (s.type === "HALF_DAY") entry.halfDays = s._count._all
+            const monthMap = new Map<string, { gave: number; got: number; statusByDate: Map<string, WorkerDayStatus> }>()
+            for (const s of monthRows) {
+                const entry = monthMap.get(s.partyId) || { gave: 0, got: 0, statusByDate: new Map<string, WorkerDayStatus>() }
+                if (s.type === "GAVE") entry.gave += s.amount
+                else if (s.type === "GOT") entry.got += s.amount
+                else if (s.type === "ABSENT" || s.type === "HALF_DAY" || s.type === "PRESENT") {
+                    entry.statusByDate.set(format(s.date, "yyyy-MM-dd"), s.type)
+                }
                 monthMap.set(s.partyId, entry)
             }
+
+            const elapsedDaysList = eachDayOfInterval({ start: monthStart, end: today })
 
             // Carry-forward is per worker (each has its own hire month/rate history), so
             // this is one call per worker rather than a single batched query — acceptable
@@ -113,15 +115,21 @@ export async function getSupplierKhataSummary(): Promise<SupplierKhataSummary> {
             for (const workerId of workerIds) {
                 const monthlySalary = salaryMap.get(workerId) || 0
                 const dailyDeduction = dailyRateForMonth(monthlySalary, monthStart)
-                const { gave, got, absentDays, halfDays } = monthMap.get(workerId) || { gave: 0, got: 0, absentDays: 0, halfDays: 0 }
-                const presentDays = Math.max(0, elapsedDays - absentDays - halfDays)
-                const accruedSalary = presentDays * dailyDeduction + halfDays * (dailyDeduction / 2)
+                const { gave, got, statusByDate } = monthMap.get(workerId) || {
+                    gave: 0,
+                    got: 0,
+                    statusByDate: new Map<string, WorkerDayStatus>(),
+                }
+                let accruedSalary = 0
+                for (const day of elapsedDaysList) {
+                    const eff = effectiveDayStatus(day, statusByDate.get(format(day, "yyyy-MM-dd")), today)
+                    accruedSalary += dayPayForStatus(eff, dailyDeduction)
+                }
                 const openingBalance = await getWorkerCarriedBalance(userId, workerId, monthStart)
                 // Opening balance carries whatever was still owed from earlier months; this
-                // month then grows by a day's pay for every elapsed day that isn't absent
-                // (full pay) or half-day (half pay); GAVE/GOT adjust it the same way as a
-                // plain supplier — see getWorkerLedger for the per-entry version of this.
-                workerBalanceMap.set(workerId, openingBalance - accruedSalary + gave - got)
+                // month then grows according to effectiveDayStatus (explicit PRESENT / HALF_DAY
+                // / ABSENT, with unmarked days >= cutoff auto-resolving to ABSENT after midnight).
+                workerBalanceMap.set(workerId, Math.round(openingBalance - accruedSalary + gave - got))
             }
         }
 

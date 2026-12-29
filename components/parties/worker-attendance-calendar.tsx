@@ -12,7 +12,7 @@ interface WorkerAttendanceCalendarProps {
     selectedDate: string | null
     onSelectDate: (dateStr: string) => void
     savingDate: string | null
-    onSetStatus: (dateStr: string, status: WorkerDayStatus | "PRESENT") => void
+    onSetStatus: (dateStr: string, status: WorkerDayStatus) => void
 }
 
 const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"]
@@ -72,6 +72,7 @@ export function WorkerAttendanceCalendar({
                     const status = dayStatus[dateStr]
                     const isAbsent = status === "ABSENT"
                     const isHalfDay = status === "HALF_DAY"
+                    const isPresent = status === "PRESENT"
                     const isToday = isSameDay(day, today)
                     const isSelected = selectedDate === dateStr
 
@@ -87,7 +88,8 @@ export function WorkerAttendanceCalendar({
                                 isFuture && "text-muted-foreground/30 cursor-not-allowed",
                                 !isFuture && isAbsent && "bg-rose-500/15 text-rose-500",
                                 !isFuture && isHalfDay && "bg-amber-500/15 text-amber-500",
-                                !isFuture && !isAbsent && !isHalfDay && "bg-muted/60 text-foreground hover:bg-muted"
+                                !isFuture && isPresent && "bg-emerald-500/10 text-foreground hover:bg-emerald-500/20",
+                                !isFuture && !isAbsent && !isHalfDay && !isPresent && "bg-muted/60 text-muted-foreground hover:bg-muted"
                             )}
                         >
                             <span>{format(day, "d")}</span>
@@ -96,8 +98,10 @@ export function WorkerAttendanceCalendar({
                                     <X size={10} />
                                 ) : isHalfDay ? (
                                     <Check size={10} className="text-amber-500" />
-                                ) : (
+                                ) : isPresent ? (
                                     <Check size={10} className="text-emerald-500" />
+                                ) : (
+                                    <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/50" />
                                 ))}
                         </button>
                     )
@@ -105,33 +109,33 @@ export function WorkerAttendanceCalendar({
             </div>
 
             <p className="text-[11px] text-muted-foreground">
-                Tap a day to mark it absent, half day, or present.
+                Tap a day to mark present, half day, or absent. Unmarked days are automatically marked absent after midnight.
             </p>
 
             {selectedDate && (
-                <div className="flex justify-end gap-2">
-                    {selectedStatus === undefined && (
-                        <>
-                            <ActionButton
-                                label="Half Day"
-                                loading={savingDate === selectedDate}
-                                className="bg-amber-500 hover:bg-amber-500/90"
-                                onClick={() => onSetStatus(selectedDate, "HALF_DAY")}
-                            />
-                            <ActionButton
-                                label="Mark Absent"
-                                loading={savingDate === selectedDate}
-                                className="bg-rose-600 hover:bg-rose-600/90"
-                                onClick={() => onSetStatus(selectedDate, "ABSENT")}
-                            />
-                        </>
-                    )}
-                    {(selectedStatus === "ABSENT" || selectedStatus === "HALF_DAY") && (
+                <div className="flex flex-wrap justify-end gap-2">
+                    {selectedStatus !== "PRESENT" && (
                         <ActionButton
                             label="Mark Present"
                             loading={savingDate === selectedDate}
                             className="bg-emerald-600 hover:bg-emerald-600/90"
                             onClick={() => onSetStatus(selectedDate, "PRESENT")}
+                        />
+                    )}
+                    {selectedStatus !== "HALF_DAY" && (
+                        <ActionButton
+                            label="Half Day"
+                            loading={savingDate === selectedDate}
+                            className="bg-amber-500 hover:bg-amber-500/90"
+                            onClick={() => onSetStatus(selectedDate, "HALF_DAY")}
+                        />
+                    )}
+                    {selectedStatus !== "ABSENT" && (
+                        <ActionButton
+                            label="Mark Absent"
+                            loading={savingDate === selectedDate}
+                            className="bg-rose-600 hover:bg-rose-600/90"
+                            onClick={() => onSetStatus(selectedDate, "ABSENT")}
                         />
                     )}
                 </div>
