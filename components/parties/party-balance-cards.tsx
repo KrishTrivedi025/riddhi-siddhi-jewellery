@@ -17,6 +17,7 @@ function useCountUp(target: number, duration = 1000) {
     const startTimeRef = useRef<number | null>(null)
 
     useEffect(() => {
+        startTimeRef.current = null
         if (target === 0) {
             setCurrent(0)
             return

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { Receipt, FileText } from "lucide-react"
-import { AnimatedTabs } from "@/components/shared/animated-tabs"
+import { cn } from "@/lib/utils"
 import { PartyBalanceCards } from "./party-balance-cards"
 import { PartyAging } from "./party-aging"
 import { PartyLedgerTable } from "./party-ledger-table"
@@ -85,15 +85,38 @@ export function PartyGstLedgerTabs({
 
     return (
         <div className="space-y-4">
-            <AnimatedTabs
-                layoutIdPrefix="party-gst"
-                activeTab={activeTab}
-                onChange={(id) => setActiveTab(id as "gst" | "nogst")}
-                tabs={[
-                    { id: "gst", label: "With GST", icon: <FileText size={14} /> },
-                    { id: "nogst", label: "Without GST", icon: <Receipt size={14} /> },
-                ]}
-            />
+            <div className="flex items-center gap-2 mb-6" role="tablist" aria-label="Party GST ledger">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "gst"}
+                    onClick={() => setActiveTab("gst")}
+                    className={cn(
+                        "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors duration-150 border",
+                        activeTab === "gst"
+                            ? "bg-primary/10 border-primary/20 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    )}
+                >
+                    <FileText size={14} />
+                    With GST
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "nogst"}
+                    onClick={() => setActiveTab("nogst")}
+                    className={cn(
+                        "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors duration-150 border",
+                        activeTab === "nogst"
+                            ? "bg-primary/10 border-primary/20 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    )}
+                >
+                    <Receipt size={14} />
+                    Without GST
+                </button>
+            </div>
 
             <PartyBalanceCards summary={summary} partyType={partyType} />
 

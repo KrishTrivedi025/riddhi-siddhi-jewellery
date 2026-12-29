@@ -69,7 +69,7 @@ export function PaymentModeSelector({ modes, onChange, totalAmount }: PaymentMod
         
         // Auto-assign account when mode changes
         if (updates.mode) {
-            if (updates.mode === "cash") {
+            if (updates.mode === "cash" || updates.mode === "cash_discount") {
                 updates.bankAccountId = accounts.find(a => a.isCash)?.id
             } else if (!newModes[index].bankAccountId || accounts.find(a => a.id === newModes[index].bankAccountId)?.isCash) {
                 // If switching to non-cash, pick the first bank account if available
@@ -152,7 +152,7 @@ export function PaymentModeSelector({ modes, onChange, totalAmount }: PaymentMod
                             {/* Account Selector */}
                             <div className="col-span-2 space-y-1.5">
                                 <Label className="text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                                    {m.mode === 'cash' ? <Wallet size={10} className="text-emerald-400" /> : <Landmark size={10} className="text-blue-400" />}
+                                    {(m.mode === "cash" || m.mode === "cash_discount") ? <Wallet size={10} className="text-emerald-400" /> : <Landmark size={10} className="text-blue-400" />}
                                     Deposit / Withdraw From Account
                                 </Label>
                                 <Select 
@@ -164,7 +164,7 @@ export function PaymentModeSelector({ modes, onChange, totalAmount }: PaymentMod
                                     </SelectTrigger>
                                     <SelectContent className="bg-card border-border text-foreground">
                                         {accounts
-                                            .filter(a => m.mode === 'cash' ? a.isCash : !a.isCash)
+                                            .filter(a => (m.mode === "cash" || m.mode === "cash_discount") ? a.isCash : !a.isCash)
                                             .map((acc) => (
                                             <SelectItem key={acc.id} value={acc.id}>
                                                 {acc.isCash ? "Cash" : acc.accountName}
@@ -175,9 +175,9 @@ export function PaymentModeSelector({ modes, onChange, totalAmount }: PaymentMod
                             </div>
                         </div>
 
-                        {(m.mode !== "cash") && (
+                        {(m.mode !== "cash" && m.mode !== "cash_discount") && (
                             <div className="space-y-1.5">
-                                <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ref / UTR / Cheque #</Label>
+                                <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Ref / UTR #</Label>
                                 <Input
                                     value={m.reference || ""}
                                     onChange={(e) => updateMode(idx, { reference: e.target.value })}

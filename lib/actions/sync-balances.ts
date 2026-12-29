@@ -30,7 +30,7 @@ export async function syncAndRecalculateBalances() {
         await prisma.paymentMode.updateMany({
             where: { 
                 bankAccountId: null,
-                mode: "cash"
+                mode: { in: ["cash", "cash_discount"] }
             },
             data: { bankAccountId: cashAccount.id }
         })
@@ -40,7 +40,7 @@ export async function syncAndRecalculateBalances() {
             await prisma.paymentMode.updateMany({
                 where: { 
                     bankAccountId: null,
-                    mode: { in: ["bank", "upi", "cheque", "card"] }
+                    mode: { in: ["bank", "upi", "upi_discount", "cheque", "card"] }
                 },
                 data: { bankAccountId: firstBankAccount.id }
             })
