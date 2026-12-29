@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Receipt, FileText } from "lucide-react"
 import { AnimatedTabs } from "@/components/shared/animated-tabs"
 import { PartyBalanceCards } from "./party-balance-cards"
@@ -28,9 +28,60 @@ export function PartyGstLedgerTabs({
     nogstSummary,
 }: PartyGstLedgerTabsProps) {
     const [activeTab, setActiveTab] = useState<"gst" | "nogst">("gst")
+    const [fromDate, setFromDate] = useState<Date | undefined>()
+    const [toDate, setToDate] = useState<Date | undefined>()
 
     const ledger = activeTab === "gst" ? gstLedger : nogstLedger
     const summary = activeTab === "gst" ? gstSummary : nogstSummary
+
+    const filteredEntries = useMemo(() => {
+        if (!fromDate && !toDate) return ledger
+
+        const start = fromDate
+            ? new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), 0, 0, 0, 0)
+            : undefined
+        const end = toDate
+            ? new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate(), 23, 59, 59, 999)
+            : undefined
+
+        return ledger.filter((entry) => {
+            const entryDate = new Date(entry.date)
+            if (start && entryDate < start) return false
+            if (end && entryDate > end) return false
+            return true
+        })
+    }, [ledger, fromDate, toDate])
+
+    const exportSummary = useMemo<PartyLedgerSummary>(() => {
+        if (!fromDate && !toDate) return summary
+
+        const totalSales = filteredEntries
+            .filter((e) => e.type === "sale")
+            .reduce((s, e) => s + e.debit, 0)
+        const totalPurchases = filteredEntries
+            .filter((e) => e.type === "purchase")
+            .reduce((s, e) => s + e.credit, 0)
+        const totalPaymentsIn = filteredEntries
+            .filter((e) => e.type === "payment_in")
+            .reduce((s, e) => s + e.credit, 0)
+        const totalPaymentsOut = filteredEntries
+            .filter((e) => e.type === "payment_out")
+            .reduce((s, e) => s + e.debit, 0)
+        const closingBalance =
+            filteredEntries.length > 0
+                ? filteredEntries[filteredEntries.length - 1].runningBalance
+                : 0
+
+        return {
+            ...summary,
+            totalSales,
+            totalPurchases,
+            totalPaymentsIn,
+            totalPaymentsOut,
+            outstandingBalance: Math.abs(closingBalance),
+            balanceType: closingBalance >= 0 ? "debit" : "credit",
+        }
+    }, [summary, filteredEntries, fromDate, toDate])
 
     return (
         <div className="space-y-4">
@@ -65,14 +116,20 @@ export function PartyGstLedgerTabs({
                     </div>
                     <PartyStatementExport
                         party={party}
-                        entries={ledger}
-                        summary={summary}
+                        entries={filteredEntries}
+                        summary={exportSummary}
+                        fromDate={fromDate}
+                        toDate={toDate}
                     />
                 </div>
 
                 <PartyLedgerTable
                     entries={ledger}
                     partyName={party.name}
+                    onDateRangeChange={(from, to) => {
+                        setFromDate(from)
+                        setToDate(to)
+                    }}
                 />
             </div>
         </div>

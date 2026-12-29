@@ -105,10 +105,14 @@ export function PartyLedgerTable({
                     .includes(search.toLowerCase())
 
             const entryDate = new Date(entry.date)
-            const matchFrom = !fromDate || entryDate >= fromDate
-            const matchTo =
-                !toDate ||
-                entryDate <= new Date(toDate.setHours(23, 59, 59, 999))
+            const start = fromDate
+                ? new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate(), 0, 0, 0, 0)
+                : undefined
+            const end = toDate
+                ? new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate(), 23, 59, 59, 999)
+                : undefined
+            const matchFrom = !start || entryDate >= start
+            const matchTo = !end || entryDate <= end
 
             return matchSearch && matchFrom && matchTo
         })
